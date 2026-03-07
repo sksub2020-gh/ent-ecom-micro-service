@@ -37,10 +37,10 @@ seed:
 # ── Quick smoke test ─────────────────────────────────────────
 smoke:
 	@echo "\n=== Health checks ==="
-	curl -4 -s http://localhost:8001/health/live | python3 -m json.tool
-	curl -4 -s http://localhost:8002/health/live | python3 -m json.tool
+	curl -4 http://localhost:8001/health/live | python3 -m json.tool
+	curl -4 http://localhost:8002/health/live | python3 -m json.tool
 	@echo "\n=== Create order ==="
-	curl -s -X POST http://localhost:8001/v1/orders \
+	curl -4 -X POST http://localhost:8001/v1/orders \
 	  -H "Content-Type: application/json" \
 	  -d '{"customer_id":"cust_abc","items":[{"sku":"PROD-1","quantity":2,"unit_price":9.99}]}' \
 	  | python3 -m json.tool
@@ -51,3 +51,36 @@ shell-orders:
 
 shell-db:
 	docker compose exec postgres psql -U ecom -d ecom
+
+# ── Alembic Migrations ───────────────────────────────────────
+# Run all migrations to latest for all services
+migrate:
+	@echo "--- Migrating orders ---"
+	docker compose exec orders alembic upgrade head
+	@echo "--- Migrating inventory ---"
+	docker compose exec inventory alembic upgrade head
+	@echo "✅ All migrations complete"
+
+# Roll back one migration on a specific service
+# Usage: make rollback service=orders
+rollback:
+	docker compose exec $(service) alembic downgrade -1
+
+# Show current migration version
+status:
+	@echo "--- Orders ---"
+	docker compose exec orders alembic current
+	@echo "--- Inventory ---"
+	docker compose exec inventory alembic current
+
+# Show full migration history
+history:
+	@echo "--- Orders ---"
+	docker compose exec orders alembic history --verbose
+	@echo "--- Inventory ---"
+	docker compose exec inventory alembic history --verbose
+
+# Autogenerate a new migration (detects model changes)
+# Usage: make migration service=orders msg="add_email_to_orders"
+migration:
+	docker compose exec $(service) alembic revision --autogenerate -m "$(msg)"

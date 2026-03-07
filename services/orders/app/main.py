@@ -33,8 +33,7 @@ async def lifespan(app: FastAPI):
     settings = get_settings()
     log.info("orders_service_starting")
 
-    # Init DB (creates tables — use Alembic in prod)
-    await init_db()
+    # DB tables managed by Alembic — run: alembic upgrade head
 
     # Shared HTTP client for inventory service
     app.state.inventory_client = InventoryClient(settings.INVENTORY_SERVICE_URL)

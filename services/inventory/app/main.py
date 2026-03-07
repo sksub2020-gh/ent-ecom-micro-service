@@ -24,9 +24,8 @@ SessionFactory = async_sessionmaker(engine, expire_on_commit=False)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    # Seed some test data
+    # DB tables managed by Alembic — run: alembic upgrade head
+    # Seed some test data if empty
     async with SessionFactory() as db:
         existing = await db.execute(select(InventoryItem).limit(1))
         if not existing.scalar_one_or_none():

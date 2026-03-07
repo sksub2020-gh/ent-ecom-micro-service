@@ -173,3 +173,46 @@ ecom/
     └── notifications/
         └── app/workers/tasks.py  # ARQ background tasks
 ```
+
+---
+
+## Alembic Migrations
+
+Schema changes are now managed by Alembic, not `create_all`.
+
+### First time setup (after make up)
+```bash
+# Apply all migrations to latest
+make migrate
+
+# Verify current version
+make status
+```
+
+### Daily workflow
+```bash
+# 1. Change a SQLAlchemy model in app/models/
+# 2. Autogenerate migration (detects the diff)
+make migration service=orders msg="add_email_to_orders"
+
+# 3. Review the generated file in alembic/versions/ — always review before running
+# 4. Apply it
+make migrate
+
+# Oops, need to roll back?
+make rollback service=orders
+```
+
+### Understanding the migration chain
+```
+001_initial_schema.py    (down_revision = None)   ← first ever
+002_add_notes_to_orders  (down_revision = '001')  ← builds on 001
+003_...                  (down_revision = '002')  ← builds on 002
+```
+
+Alembic walks this chain to know what to run and in what order.
+
+### Key rule
+**Never edit a migration that has already run in production.**
+If you made a mistake, write a new migration that fixes it.
+Migration files are append-only history — like git commits.
