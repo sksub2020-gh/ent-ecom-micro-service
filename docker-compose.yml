@@ -1,0 +1,108 @@
+version: "3.9"
+
+services:
+  # ── Infrastructure ──────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ecom
+      POSTGRES_PASSWORD: ecom_dev
+      POSTGRES_DB: ecom          # shared DB, separate schemas per service
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ecom"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # ── Services ────────────────────────────────────────────────
+  orders:
+    build: ./services/orders
+    ports:
+      - "8001:8000"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://ecom:ecom_dev@postgres/ecom
+      REDIS_URL: redis://redis:6379
+      INVENTORY_SERVICE_URL: http://inventory:8000
+      NOTIFICATIONS_SERVICE_URL: http://notifications:8000
+      DEBUG: "true"
+      SECRET_KEY: dev-secret-key-change-in-prod
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./services/orders:/app   # hot reload in dev
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  inventory:
+    build: ./services/inventory
+    ports:
+      - "8002:8000"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://ecom:ecom_dev@postgres/ecom
+      REDIS_URL: redis://redis:6379
+      DEBUG: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./services/inventory:/app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  notifications:
+    build: ./services/notifications
+    ports:
+      - "8003:8000"
+    environment:
+      REDIS_URL: redis://redis:6379
+      DEBUG: "true"
+      SMTP_HOST: "mailpit"
+      SMTP_PORT: "1025"
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./services/notifications:/app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  # ARQ worker for notifications (separate process, same codebase)
+  notifications-worker:
+    build: ./services/notifications
+    environment:
+      REDIS_URL: redis://redis:6379
+      SMTP_HOST: "mailpit"
+      SMTP_PORT: "1025"
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./services/notifications:/app
+    command: python -m arq app.workers.tasks.WorkerSettings
+
+  # ── Dev Tools ───────────────────────────────────────────────
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "8025:8025"   # Web UI — view sent emails
+      - "1025:1025"   # SMTP
+
+volumes:
+  postgres_data:
